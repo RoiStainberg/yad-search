@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מחפשים יד שנייה</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbf7f1,#17110c);--card:light-dark(#ffffff,#221a13);--ink:light-dark(#2b1d14,#f3e9dc);--mute:light-dark(#7a6656,#b8a592);--oak:light-dark(#b8742f,#d99a5b);--tape:#f2c230;--line:light-dark(#eadfd2,#3a2d22);--ok:light-dark(#2f7d4f,#6fcf97);--part:light-dark(#b8742f,#e0a86c);--unk:light-dark(#7a6656,#a8968a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Assistant,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Rubik,Assistant,sans-serif;margin:0;line-height:1.1;text-wrap:balance}
+.wrap{max-width:760px;margin:0 auto;padding:0 max(4vw,16px)}
+.tape{height:64px;background:var(--tape);position:relative;overflow:hidden;box-shadow:0 2px 0 rgba(0,0,0,.12)}
+.tape svg{position:absolute;inset:0;width:100%;height:100%}
+.head{padding:28px 0 10px}.head h1{font-size:clamp(32px,6vw,46px)}.head p{color:var(--mute);margin:8px 0 0;max-width:60ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:clamp(18px,3vw,28px);box-shadow:0 8px 24px -18px rgba(60,30,10,.35)}
+form{display:grid;gap:18px;margin:14px 0 28px}
+label,.lbl{font-weight:600;display:block;margin-bottom:6px}
+.req{color:var(--oak);white-space:nowrap}.hint{font-weight:400;color:var(--mute);font-size:14px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px}
+textarea{min-height:90px;resize:vertical}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--tape);outline-offset:1px;border-color:var(--oak)}
+.dims{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.dims input{text-align:center}
+.small{font-size:13px;color:var(--mute);display:block;text-align:center;margin-top:3px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.seg label{display:inline-flex;align-items:center;gap:6px;margin:0;border:1.5px solid var(--line);border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer;background:var(--bg)}
+.seg input{width:auto;min-height:0;accent-color:var(--oak)}
+.seg label:has(input:checked){border-color:var(--oak);background:color-mix(in srgb,var(--tape) 22%,var(--bg))}
+.row2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
+.go{font:700 18px Rubik,sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:12px;min-height:52px;cursor:pointer}
+.go:disabled{opacity:.5;cursor:default}
+.msg{margin:0;font-weight:600;min-height:1.5em}.msg.err{color:#c0392b}
+.list{margin:8px 0 60px}.list h2{font-size:clamp(24px,4vw,30px);margin:0 0 12px}
+.req-card{margin-bottom:16px}
+.rq-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}.rq-top h3{font-size:22px}
+.meta{color:var(--mute);font-size:14px;margin-top:4px}
+.st{font-weight:700;font-size:14px;border-radius:999px;padding:4px 12px;white-space:nowrap}
+.st.running{background:color-mix(in srgb,var(--tape) 40%,transparent)}.st.done{background:color-mix(in srgb,var(--ok) 22%,transparent)}.st.error{background:#c0392b33}
+.sum{margin:12px 0 0}
+.tier{margin-top:16px}.tier h4{margin:0 0 6px;font:700 16px Rubik,sans-serif;display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.res{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.res a{color:var(--ink);font-weight:600;text-decoration-color:var(--oak);text-underline-offset:3px}
+.res .pr{font-weight:700;white-space:nowrap}.res .info{grid-column:1/-1;color:var(--mute);font-size:14px}
+.acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.btn{font:600 15px Assistant,sans-serif;background:transparent;color:var(--ink);border:1.5px solid var(--line);border-radius:10px;padding:8px 14px;min-height:44px;cursor:pointer}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:30%;background:var(--oak);animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{0%{transform:translateX(120%)}100%{transform:translateX(-340%)}}
+.empty{color:var(--mute)}
+#gate{display:none}
+@media(max-width:600px){.row2{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="tape" aria-hidden="true"><svg id="tapeSvg"></svg></div>
+<header class="wrap head">
+  <h1>מחפשים יד שנייה</h1>
+  <p>כותבים מה מחפשים, והאתר סורק את פייסבוק מרקטפלייס ומחזיר רשימה מדורגת: קודם מה שמתאים בדיוק, אחר כך מה שקרוב, ובסוף מודעות בלי מידות ששווה לשאול עליהן. חיפוש לוקח בערך דקה־שתיים.</p>
+</header>
+
+<main class="wrap">
+<form class="card" id="gate">
+  <div><label for="pw">סיסמה</label><input id="pw" type="password" autocomplete="current-password"></div>
+  <button class="go" type="submit">כניסה</button>
+</form>
+
+<form class="card" id="f" novalidate>
+  <div>
+    <label for="type">מה מחפשים? <span class="req">* חובה</span></label>
+    <input id="type" required placeholder="שולחן, שידה, שמלה, ספה..." autocomplete="off">
+  </div>
+  <div>
+    <span class="lbl">מידות בס״מ <span class="hint">(לא חובה, אפשר למלא רק חלק)</span></span>
+    <div class="dims">
+      <div><input id="w" inputmode="numeric" placeholder="90" aria-label="רוחב"><span class="small">רוחב / אורך</span></div>
+      <div><input id="d" inputmode="numeric" placeholder="80" aria-label="עומק"><span class="small">עומק</span></div>
+      <div><input id="h" inputmode="numeric" placeholder="—" aria-label="גובה"><span class="small">גובה</span></div>
+    </div>
+    <div class="seg" role="radiogroup" aria-label="סוג המידות">
+      <label><input type="radio" name="dm" value="max" checked> מקסימום, שלא יעבור</label>
+      <label><input type="radio" name="dm" value="approx"> בערך (±10 ס״מ)</label>
+      <label><input type="radio" name="dm" value="exact"> בדיוק</label>
+    </div>
+  </div>
+  <div><label for="mat">חומר, צבע או סגנון <span class="hint">(לא חובה)</span></label><input id="mat" placeholder="עץ מלא, בהיר, וינטג׳..."></div>
+  <div class="row2">
+    <div><label for="city">אזור</label><select id="city"><option value="telaviv">תל אביב והסביבה</option></select></div>
+    <div><label for="rad">מרחק</label><select id="rad"><option value="5">עד 5 ק״מ</option><option value="15" selected>עד 15 ק״מ</option><option value="30">עד 30 ק״מ</option><option value="60">עד 60 ק״מ</option></select></div>
+  </div>
+  <div class="row2">
+    <div><label for="price">מחיר מקסימלי <span class="hint">(₪, לא חובה)</span></label><input id="price" inputmode="numeric" placeholder="800"></div>
+    <div><label for="cond">מצב</label><select id="cond"><option value="any">לא משנה</option><option value="good">במצב טוב ומעלה</option><option value="new">חדש / כמו חדש</option></select></div>
+  </div>
+  <div><label for="free">עוד משהו? <span class="hint">כתבי חופשי, כל מה שחשוב</span></label>
+    <textarea id="free" placeholder="למשל: שייכנס לפינה ליד החלון, רגליים מעץ ולא ממתכת, בלי איקאה..."></textarea></div>
+  <button class="go" id="go" type="submit">חפשו לי</button>
+  <p class="msg" id="msg" role="status"></p>
+</form>
+</main>
+
+<section class="wrap list" aria-live="polite">
+  <h2>החיפושים שלי</h2>
+  <div id="list"></div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const TIERS=[['exact','מתאים בדיוק','var(--ok)'],['partial','קרוב, שווה להציץ','var(--part)'],['unknown','בלי מידות, שווה לשאול','var(--unk)']];
+let searches=store.get('searches',[]);
+let pw=store.get('pw','');
+
+const tape=$('tapeSvg');
+const drawTape=()=>{const W=tape.clientWidth||800;let s='';for(let x=0,i=0;x<W;x+=8,i++){const cm=i%10===0,half=i%5===0;s+=`<line x1="${W-x}" y1="0" x2="${W-x}" y2="${cm?30:half?20:11}" stroke="#2b1d14" stroke-width="${cm?2:1}"/>`;if(cm&&i)s+=`<text x="${W-x-3}" y="50" font-family="Rubik" font-size="15" font-weight="700" fill="#2b1d14" text-anchor="end">${i}</text>`}tape.innerHTML=s};
+const tapeRO=new ResizeObserver(drawTape);tapeRO.observe(tape);
+
+async function api(path,body){
+  const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-site-password':pw},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({error:'שגיאת שרת'}));
+  if(r.status===401){showGate();throw new Error('צריך סיסמה')}
+  if(!r.ok)throw new Error(j.error||'שגיאה');
+  return j;
+}
+function showGate(){$('gate').style.display='grid';$('f').style.display='none'}
+$('gate').addEventListener('submit',e=>{e.preventDefault();pw=$('pw').value;store.set('pw',pw);$('gate').style.display='none';$('f').style.display='grid'});
+
+const save=()=>{searches=searches.slice(0,15);store.set('searches',searches)};
+const dimsText=r=>[r.w,r.d,r.h].every(x=>x==null)?'':`${[r.w,r.d,r.h].map(x=>x??'—').join('×')} ס״מ (${r.dm==='max'?'מקסימום':r.dm==='exact'?'בדיוק':'בערך'})`;
+
+function render(){
+  const L=$('list');
+  if(!searches.length){L.innerHTML='<p class="empty">עוד אין חיפושים.</p>';return}
+  L.innerHTML=searches.map((s,i)=>{
+    const r=s.request,res=s.results||[];
+    const bits=[dimsText(r),r.mat,`עד ${r.rad} ק״מ`,r.price&&`עד ${r.price} ₪`].filter(Boolean).map(esc).join(' · ');
+    const stat={running:'מחפש...',done:'מוכן',error:'נתקע'}[s.status];
+    const tiers=s.status==='done'?TIERS.map(([k,t,c])=>{const it=res.filter(x=>x.tier===k);if(!it.length)return '';
+      return `<div class="tier"><h4><span class="dot" style="background:${c}"></span>${t} (${it.length})</h4>${it.map(x=>{
+        const u=/^https:\/\//.test(x.url||'')?x.url:'';
+        return `<div class="res"><div>${u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(x.title)}</a>`:esc(x.title)}</div><div class="pr">${x.price!=null?esc(x.price)+' ₪':''}</div><div class="info">${[x.dims,x.city,x.note].filter(Boolean).map(esc).join(' · ')}</div></div>`}).join('')}</div>`}).join(''):'';
+    return `<article class="card req-card"><div class="rq-top"><div><h3>${esc(r.type)}</h3><div class="meta">${bits}</div>${r.free?`<div class="meta">“${esc(r.free)}”</div>`:''}<div class="meta">${esc(new Date(s.at).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}))}</div></div><span class="st ${s.status}">${stat}</span></div>
+      ${s.status==='running'?'<div class="bar"><i></i></div><p class="sum hint">סורק את מרקטפלייס וקורא את המודעות. אפשר לסגור את המסך ולחזור.</p>':''}
+      ${s.status==='error'?`<p class="sum">${esc(s.error)}</p>`:''}
+      ${s.summary?`<p class="sum">${esc(s.summary)}</p>`:''}${tiers}
+      <div class="acts">${s.status!=='running'?`<button class="btn" data-again="${i}">לחפש שוב</button>`:''}<button class="btn" data-del="${i}">מחיקה</button></div></article>`}).join('');
+}
+
+async function poll(s){
+  const t0=Date.now();
+  while(s.status==='running'){
+    if(Date.now()-t0>8*60*1000){s.status='error';s.error='החיפוש לקח יותר מדי זמן. נסו שוב.';break}
+    await new Promise(r=>setTimeout(r,7000));
+    try{
+      const j=await api('/api/status',{runId:s.runId,datasetId:s.datasetId,request:s.request});
+      if(j.status==='done'){s.status='done';s.summary=j.summary;s.results=j.results}
+      else if(j.status==='error'){s.status='error';s.error=j.error}
+    }catch(e){if(e.message==='צריך סיסמה'){s.status='error';s.error='צריך להיכנס עם סיסמה ולחפש שוב.'}}
+  }
+  save();render();
+}
+
+async function run(request){
+  const s={request,status:'running',at:Date.now()};
+  searches.unshift(s);save();render();
+  try{const j=await api('/api/start',request);s.runId=j.runId;s.datasetId=j.datasetId;save();poll(s)}
+  catch(e){s.status='error';s.error=e.message;save();render()}
+}
+
+$('f').addEventListener('submit',e=>{
+  e.preventDefault();const msg=$('msg');msg.className='msg';msg.textContent='';
+  const type=$('type').value.trim();
+  if(!type){msg.textContent='צריך לכתוב לפחות מה מחפשים.';msg.className='msg err';$('type').focus();return}
+  const n=v=>{const x=parseInt(String(v).replace(/[^\d]/g,''),10);return Number.isFinite(x)?x:null};
+  run({type,w:n($('w').value),d:n($('d').value),h:n($('h').value),dm:document.querySelector('input[name=dm]:checked').value,
+    mat:$('mat').value.trim(),city:$('city').value,rad:n($('rad').value),price:n($('price').value),cond:$('cond').value,free:$('free').value.trim()});
+  msg.textContent='החיפוש התחיל, התוצאות יופיעו למטה.';
+  $('list').scrollIntoView({behavior:'smooth'});
+});
+
+$('list').addEventListener('click',e=>{
+  const a=e.target.closest('[data-again]'),d=e.target.closest('[data-del]');
+  if(a)run({...searches[+a.dataset.again].request});
+  if(d){searches.splice(+d.dataset.del,1);save();render()}
+});
+
+render();
+for(const s of searches)if(s.status==='running'&&s.runId)poll(s);
+}
+</script>
+</body>
+</html>
