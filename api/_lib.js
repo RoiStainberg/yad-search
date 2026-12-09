@@ -1,62 +1,27 @@
 // Shared helpers for the search API (Vercel serverless functions).
-// Environment variables (set them in Vercel → Project → Settings → Environment Variables):
+// Environment variables (Vercel → Project → Settings → Environment Variables):
 //   APIFY_TOKEN        – Apify API token
 //   ANTHROPIC_API_KEY  – Claude API key
-//   SITE_PASSWORD      – a password you choose, so strangers can't use your credits
-//   FB_ACTOR           – optional, defaults to "apify~facebook-marketplace-scraper"
-//   CLAUDE_MODEL       – optional, defaults to "claude-haiku-5-5"
+//   SITE_PASSWORD      – password for the site, so strangers can't use your credits
+//   TELEGRAM_BOT_TOKEN – token from @BotFather (alerts)
+//   CRON_SECRET        – any long random string; the same value goes in GitHub → Settings → Secrets
+//   UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN – added automatically by Vercel → Storage → Upstash
+// Optional: FB_ACTOR, CLAUDE_MODEL, MAX_RESULTS, WATCH_ITEMS, LIMIT_* (see README)
 
-export const FB_ACTOR = process.env.FB_ACTOR || 'apify~facebook-marketplace-scraper';
+export const FB_ACTOR = process.env.FB_ACTOR || 'memo23~facebook-marketplace-scraper-ppe';
 export const MODEL = process.env.CLAUDE_MODEL || 'claude-haiku-5-5';
-export const MAX_RESULTS = parseInt(process.env.MAX_RESULTS || '90', 10); // cost guard: ~0.45$ per search with the official actor
+// Measured lesson: cost is per listing returned. Keep these small.
+export const MAX_RESULTS = parseInt(process.env.MAX_RESULTS || '25', 10);   // on-demand search
+export const WATCH_ITEMS = parseInt(process.env.WATCH_ITEMS || '8', 10);    // per saved search, per check
+export const MAX_WATCHES = 5;
 
-// ---- Usage limits (so sharing the link can't drain your credits) ----
-// Needs a free Upstash Redis database (Vercel → Storage → Upstash Redis adds these two variables):
-//   UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN
-// Limits (optional, defaults in brackets):
-//   LIMIT_PER_PERSON_DAY [3]   – searches per person (by IP) per day
-//   LIMIT_TOTAL_DAY      [20]  – searches for everyone together per day
-//   LIMIT_TOTAL_MONTH    [150] – searches for everyone together per month
-const lim = (name, d) => { const x = parseInt(process.env[name] || '', 10); return Number.isFinite(x) ? x : d; };
+const num = v => { const x = parseInt(String(v ?? '').replace(/[^\d]/g, ''), 10); return Number.isFinite(x) ? x : null; };
 
-async function redis(commands) {
-  const url = process.env.UPSTASH_REDIS_REST_URL, token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  const r = await fetch(url.replace(/\/$/, '') + '/pipeline', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(commands),
-  });
-  if (!r.ok) throw new Error('Redis ' + r.status);
-  return (await r.json()).map(x => x.result);
-}
-
-// Returns null if allowed, or a Hebrew message if over a limit. Counts the search when allowed.
-export async function checkLimits(req) {
-  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
-    // No database configured. Fail closed only if the owner asked for it.
-    return process.env.REQUIRE_LIMITS === '1' ? 'האתר עוד לא מוגדר לגמרי. נסו מאוחר יותר.' : null;
-  }
-  const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || 'unknown').split(',')[0].trim();
-  const now = new Date(Date.now() + 2 * 3600e3); // Israel-ish day boundary
-  const day = now.toISOString().slice(0, 10), month = day.slice(0, 7);
-  const kIp = `rl:ip:${ip}:${day}`, kDay = `rl:day:${day}`, kMonth = `rl:month:${month}`;
-  try {
-    const [cIp, cDay, cMonth] = (await redis([['GET', kIp], ['GET', kDay], ['GET', kMonth]])).map(v => parseInt(v || '0', 10));
-    if (cMonth >= lim('LIMIT_TOTAL_MONTH', 150)) return 'נגמרה מכסת החיפושים של החודש. תודה שניסיתם!';
-    if (cDay >= lim('LIMIT_TOTAL_DAY', 20)) return 'נגמרו החיפושים להיום, נסו שוב מחר.';
-    if (cIp >= lim('LIMIT_PER_PERSON_DAY', 3)) return `אפשר עד ${lim('LIMIT_PER_PERSON_DAY', 3)} חיפושים ביום. נסו שוב מחר.`;
-    await redis([['INCR', kIp], ['EXPIRE', kIp, 90000], ['INCR', kDay], ['EXPIRE', kDay, 90000], ['INCR', kMonth], ['EXPIRE', kMonth, 3000000]]);
-    return null;
-  } catch {
-    return 'שגיאה זמנית בבדיקת המכסה. נסו שוב בעוד רגע.'; // fail closed: never spend money when unsure
-  }
-}
-
+// ---------- auth ----------
 export function checkAuth(req, res) {
   const pass = process.env.SITE_PASSWORD;
-  if (!pass) return true; // no password configured
-  const got = req.headers['x-site-password'] || '';
-  if (got !== pass) {
+  if (!pass) return true;
+  if ((req.headers['x-site-password'] || '') !== pass) {
     res.status(401).json({ error: 'סיסמה שגויה' });
     return false;
   }
@@ -68,20 +33,19 @@ export function readBody(req) {
   try { return JSON.parse(req.body || '{}'); } catch { return {}; }
 }
 
-// Clean up the request coming from the form.
+// ---------- the search request ----------
 export function cleanRequest(r = {}) {
-  const n = v => { const x = parseInt(String(v ?? '').replace(/[^\d]/g, ''), 10); return Number.isFinite(x) ? x : null; };
   const s = (v, max = 300) => String(v ?? '').trim().slice(0, max);
   const type = s(r.type, 80);
   if (!type) throw new Error('חסר סוג מוצר');
   return {
     type,
-    w: n(r.w), d: n(r.d), h: n(r.h),
+    w: num(r.w), d: num(r.d), h: num(r.h),
     dm: ['max', 'approx', 'exact'].includes(r.dm) ? r.dm : 'max',
     mat: s(r.mat, 120),
-    city: s(r.city, 40) || 'telaviv',
-    rad: Math.min(Math.max(n(r.rad) || 15, 1), 100),
-    price: n(r.price),
+    city: (s(r.city, 40) || 'telaviv').replace(/[^a-z0-9-]/gi, ''),
+    rad: Math.min(Math.max(num(r.rad) || 15, 1), 100),
+    price: num(r.price),
     cond: ['any', 'good', 'new'].includes(r.cond) ? r.cond : 'any',
     free: s(r.free, 600),
   };
@@ -104,29 +68,62 @@ export function describeRequest(q) {
   ].filter(Boolean).join('\n');
 }
 
+// Facebook Marketplace search address. newest=true: newest first, last day only
+// (the scraper doesn't charge for listings that the filters remove).
+export function searchUrl(q, query, newest = false) {
+  const p = new URLSearchParams({ query, radius: String(q.rad), exact: 'false' });
+  if (q.price != null) p.set('maxPrice', String(q.price));
+  if (newest) { p.set('sortBy', 'creation_time_descend'); p.set('daysSinceListed', '1'); }
+  return `https://www.facebook.com/marketplace/${q.city}/search?${p}`;
+}
+
+// Input for the scraper. Free plan: one start address per run.
+export function actorInput(url, maxItems, details) {
+  return { startUrls: [url], maxItems, includeSeller: !!details };
+}
+
+// ---------- Claude ----------
 export async function claude(system, user, maxTokens = 4000) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error('חסר ANTHROPIC_API_KEY בהגדרות השרת');
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
-    headers: {
-      'x-api-key': key,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error('Claude API: ' + (j?.error?.message || r.status));
+  if (j.stop_reason === 'max_tokens') throw new Error('התשובה של Claude נחתכה באמצע (ארוכה מדי)');
   return (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
 }
 
 export function parseJson(text) {
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
-  if (a < 0 || b < a) throw new Error('התשובה של Claude לא הייתה JSON');
-  return JSON.parse(text.slice(a, b + 1));
+  if (a < 0 || b < a) throw new Error('התשובה של Claude לא הייתה JSON: ' + text.slice(0, 120));
+  try { return JSON.parse(text.slice(a, b + 1)); }
+  catch { throw new Error('התשובה של Claude לא הייתה JSON תקין: ' + text.slice(0, 120)); }
 }
 
+// A listing, small and with stable field names (falls back to a trimmed copy for other scrapers).
+export function listing(it) {
+  if (it && (it.listingTitle || it.itemUrl)) {
+    return {
+      id: String(it.id ?? ''),
+      title: String(it.listingTitle ?? '').slice(0, 200),
+      price: it.listingPrice?.amount != null ? Number(it.listingPrice.amount) : null,
+      city: String(it.locationText ?? '').slice(0, 60),
+      url: String(it.itemUrl ?? ''),
+      description: String(it.description ?? '').slice(0, 700),
+      age: String(it.listingAgeText ?? ''),
+    };
+  }
+  const s = JSON.stringify(it ?? {});
+  const id = s.match(/"id"\s*:\s*"?(\d{6,})/)?.[1] || '';
+  const url = s.match(/https:\/\/www\.facebook\.com\/marketplace\/item\/\d+\/?/)?.[0] || '';
+  return { id, title: '', price: null, city: '', url, description: s.slice(0, 900), age: '' };
+}
+
+// ---------- Apify ----------
 export async function apify(path, opts = {}) {
   const token = process.env.APIFY_TOKEN;
   if (!token) throw new Error('חסר APIFY_TOKEN בהגדרות השרת');
@@ -135,4 +132,69 @@ export async function apify(path, opts = {}) {
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new Error('Apify: ' + (j?.error?.message || r.status));
   return j;
+}
+
+export async function startRun(input) {
+  const run = await apify(`acts/${FB_ACTOR}/runs`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+  });
+  return { runId: run.data.id, datasetId: run.data.defaultDatasetId };
+}
+
+// ---------- Redis (Upstash, free) ----------
+// The Vercel–Upstash integration names these either UPSTASH_REDIS_REST_* or KV_REST_API_*; accept both.
+const R_URL = () => process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+const R_TOKEN = () => process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+export const hasRedis = () => !!(R_URL() && R_TOKEN());
+
+export async function redis(commands) {
+  if (!hasRedis()) throw new Error('מסד הנתונים (Upstash) עוד לא מחובר לפרויקט ב-Vercel');
+  const r = await fetch(R_URL().replace(/\/$/, '') + '/pipeline', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${R_TOKEN()}`, 'content-type': 'application/json' },
+    body: JSON.stringify(commands),
+  });
+  if (!r.ok) throw new Error('Redis ' + r.status);
+  return (await r.json()).map(x => x.result);
+}
+export const redis1 = async cmd => (await redis([cmd]))[0];
+
+// ---------- usage limits for on-demand searches ----------
+const lim = (name, d) => { const x = parseInt(process.env[name] || '', 10); return Number.isFinite(x) ? x : d; };
+
+export async function checkLimits(req) {
+  if (!hasRedis()) return process.env.REQUIRE_LIMITS === '1' ? 'האתר עוד לא מוגדר לגמרי. נסו מאוחר יותר.' : null;
+  const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || 'unknown').split(',')[0].trim();
+  const day = new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10), month = day.slice(0, 7);
+  const kIp = `rl:ip:${ip}:${day}`, kDay = `rl:day:${day}`, kMonth = `rl:month:${month}`;
+  try {
+    const [cIp, cDay, cMonth] = (await redis([['GET', kIp], ['GET', kDay], ['GET', kMonth]])).map(v => parseInt(v || '0', 10));
+    if (cMonth >= lim('LIMIT_TOTAL_MONTH', 40)) return 'נגמרה מכסת החיפושים של החודש.';
+    if (cDay >= lim('LIMIT_TOTAL_DAY', 6)) return 'נגמרו החיפושים להיום, נסו שוב מחר.';
+    if (cIp >= lim('LIMIT_PER_PERSON_DAY', 4)) return 'הגעת למכסת החיפושים היומית. נסו שוב מחר.';
+    await redis([['INCR', kIp], ['EXPIRE', kIp, 90000], ['INCR', kDay], ['EXPIRE', kDay, 90000], ['INCR', kMonth], ['EXPIRE', kMonth, 3000000]]);
+    return null;
+  } catch {
+    return 'שגיאה זמנית בבדיקת המכסה. נסו שוב בעוד רגע.'; // fail closed
+  }
+}
+
+// ---------- Telegram ----------
+export async function tg(method, body = {}) {
+  const t = process.env.TELEGRAM_BOT_TOKEN;
+  if (!t) throw new Error('חסר TELEGRAM_BOT_TOKEN בהגדרות השרת');
+  const r = await fetch(`https://api.telegram.org/bot${t}/${method}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const j = await r.json();
+  if (!j.ok) throw new Error('Telegram: ' + (j.description || r.status));
+  return j.result;
+}
+
+export async function notifyAll(text) {
+  const chats = (await redis1(['SMEMBERS', 'tg:chats'])) || [];
+  for (const chat_id of chats) {
+    try { await tg('sendMessage', { chat_id, text, disable_web_page_preview: false }); } catch { /* one bad chat shouldn't stop the rest */ }
+  }
+  return chats.length;
 }
