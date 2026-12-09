@@ -13,7 +13,8 @@ export const MODEL = process.env.CLAUDE_MODEL || 'claude-haiku-5-5';
 // Measured lesson: cost is per listing returned. Keep these small.
 export const MAX_RESULTS = parseInt(process.env.MAX_RESULTS || '25', 10);   // on-demand search
 export const WATCH_ITEMS = parseInt(process.env.WATCH_ITEMS || '8', 10);    // per saved search, per check
-export const MAX_WATCHES = 5;
+export const MAX_WATCHES = 5;          // whole site (cost protection)
+export const MAX_WATCHES_PER_USER = 3;
 
 const num = v => { const x = parseInt(String(v ?? '').replace(/[^\d]/g, ''), 10); return Number.isFinite(x) ? x : null; };
 
@@ -210,6 +211,23 @@ export async function tg(method, body = {}) {
   return j.result;
 }
 
+// Each browser makes a random id (no accounts). It separates saved searches and alerts between people.
+export function userId(req) {
+  const u = String(req.headers['x-user-id'] || '');
+  return /^[a-z0-9]{12,32}$/.test(u) ? u : '';
+}
+
+// Alerts for one person: only the phones that person connected.
+// Watches from before user ids existed (no owner) go to the admin phones.
+export async function notifyUser(owner, text) {
+  const chats = (await redis1(['SMEMBERS', owner ? 'tg:user:' + owner : 'tg:chats'])) || [];
+  for (const chat_id of chats) {
+    try { await tg('sendMessage', { chat_id, text, disable_web_page_preview: false }); } catch { /* keep going */ }
+  }
+  return chats.length;
+}
+
+// notifyAll = the admin phones (the site owner). Used for failure alerts.
 export async function notifyAll(text) {
   const chats = (await redis1(['SMEMBERS', 'tg:chats'])) || [];
   for (const chat_id of chats) {

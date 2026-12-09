@@ -8,7 +8,7 @@
 //   → Claude picks up to 3 promising titles
 //   → open just those listings (full description, costs a bit more)
 //   → Claude ranks them → Telegram alert for good matches
-import { readBody, redis, redis1, apify, startRun, actorInput, searchUrl, listing, notifyAll, WATCH_ITEMS } from './_lib.js';
+import { readBody, redis, redis1, apify, startRun, actorInput, searchUrl, listing, notifyAll, notifyUser, WATCH_ITEMS } from './_lib.js';
 import { allWatches } from './watches.js';
 import { triage, rank } from './_rank.js';
 
@@ -41,7 +41,8 @@ export default async function handler(req, res) {
   if (!authorized(req)) return res.status(401).json({ error: 'not allowed' });
   const log = [];
   const { day, hour } = israelNow();
-  const stat = { checks: 0, scanned: 0, fresh: 0, alerts: 0 };
+  const stats = {}; // per person: { checks, fresh, alerts }
+  const stat = w => (stats[w.owner || 'admin'] ||= { checks: 0, fresh: 0, alerts: 0 });
   const isStart = new URL(req.url, 'http://x').searchParams.get('start') === '1';
   try {
     const state = JSON.parse((await redis1(['GET', 'pending'])) || '{"search":[],"detail":[]}');
@@ -62,9 +63,9 @@ export default async function handler(req, res) {
         const text = [`🔔 ${w.request.type}: נמצאה מודעה חדשה`, TIER[m.tier], m.title,
           [m.price != null ? `${m.price} ₪` : '', m.city].filter(Boolean).join(' · '),
           m.dims, m.note, m.url].filter(Boolean).join('\n');
-        await notifyAll(text);
+        await notifyUser(w.owner, text);
         w.alerts = (w.alerts || 0) + 1;
-        stat.alerts++;
+        stat(w).alerts++;
         log.push(`alert ${d.w}: ${m.tier}`);
       }
     }
@@ -82,7 +83,7 @@ export default async function handler(req, res) {
       const fresh = items.filter((_, i) => !seen[i]);
       await redis([['SADD', 'seen:' + s.w, ...items.map(l => l.id)], ['EXPIRE', 'seen:' + s.w, SEEN_TTL]]);
       log.push(`search ${s.w}: ${items.length} listings, ${fresh.length} new`);
-      stat.scanned += items.length; stat.fresh += fresh.length;
+      stat(w).fresh += fresh.length;
       const q = w.request;
       const priced = fresh.filter(l => q.price == null || l.price == null || l.price <= q.price * 1.15);
       for (const id of await triage(q, priced)) {
@@ -101,14 +102,14 @@ export default async function handler(req, res) {
         keep.search.push({ w: w.id, ...run, at: Date.now() });
         w.lastCheck = Date.now();
         log.push(`started ${w.id}`);
-        stat.checks++;
+        stat(w).checks++;
       }
     }
 
     const ops = [['SET', 'pending', JSON.stringify(keep)]];
     for (const w of watches.values()) ops.push(['SET', 'watch:' + w.id, JSON.stringify(w)]);
     const sk = 'stats:' + day;
-    for (const [k, v] of Object.entries(stat)) if (v) ops.push(['HINCRBY', sk, k, v]);
+    for (const [who, st] of Object.entries(stats)) for (const [k, v] of Object.entries(st)) if (v) ops.push(['HINCRBY', sk, `${who}:${k}`, v]);
     ops.push(['EXPIRE', sk, 8 * 24 * 3600]);
     await redis(ops);
 
@@ -116,11 +117,16 @@ export default async function handler(req, res) {
     if (isStart && hour === SUMMARY_HOUR && (await redis1(['SET', 'summary:' + day, '1', 'NX', 'EX', 86400])) === 'OK') {
       const raw = (await redis1(['HGETALL', sk])) || [];
       const t = {}; for (let i = 0; i < raw.length; i += 2) t[raw[i]] = parseInt(raw[i + 1], 10) || 0;
-      const active = [...watches.values()].filter(w => w.active).map(w => w.request.type);
-      await notifyAll([`📋 סיכום יומי – המערכת עובדת`,
-        `חיפושים פעילים: ${active.length ? active.join(', ') : 'אין'}`,
-        `היום: ${t.checks || 0} בדיקות · ${t.fresh || 0} מודעות חדשות נבדקו · ${t.alerts || 0} התראות`,
-        (t.alerts ? '' : 'לא עלה היום משהו שמתאים. ממשיכים לחפש 🔎')].filter(Boolean).join('\n'));
+      // one summary per person, about their own searches only
+      const owners = new Set([...watches.values()].filter(w => w.active).map(w => w.owner || 'admin'));
+      for (const who of owners) {
+        const active = [...watches.values()].filter(w => w.active && (w.owner || 'admin') === who).map(w => w.request.type);
+        const n = k => t[`${who}:${k}`] || 0;
+        await notifyUser(who === 'admin' ? '' : who, [`📋 סיכום יומי – המערכת עובדת`,
+          `חיפושים פעילים: ${active.join(', ')}`,
+          `היום: ${n('checks')} בדיקות · ${n('fresh')} מודעות חדשות נבדקו · ${n('alerts')} התראות`,
+          (n('alerts') ? '' : 'לא עלה היום משהו שמתאים. ממשיכים לחפש 🔎')].filter(Boolean).join('\n'));
+      }
       log.push('daily summary sent');
     }
     res.status(200).json({ ok: true, log, pending: { search: keep.search.length, detail: keep.detail.length } });
