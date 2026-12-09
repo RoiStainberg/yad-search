@@ -251,6 +251,7 @@ async function telegram(action){
       ?`✅ מחובר לטלגרם (${esc(j.connected)} ${j.connected===1?'טלפון':'טלפונים'}). ההתראות על החיפושים שלך יגיעו לבוט <a href="${esc(link)}" target="_blank" rel="noopener">@${esc(j.bot)}</a>.`
       :`כדי לקבל התראות: 1. פתחי את <a href="${esc(link)}" target="_blank" rel="noopener">הקישור האישי לבוט</a> ולחצי Start (גם אם כבר פתחת את הבוט פעם). 2. חזרי לכאן ולחצי "חיבור לטלגרם".`;
   }catch(e){T.textContent=e.message}
+  if(!T.querySelector('.code'))T.insertAdjacentHTML('beforeend',`<div class="meta">הקוד שלך לבוט: <b class="code" dir="ltr" style="user-select:all">${esc(uid)}</b></div>`);
 }
 $('tgc').addEventListener('click',()=>telegram('connect'));
 
