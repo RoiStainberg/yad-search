@@ -105,22 +105,38 @@ export function parseJson(text) {
 }
 
 // A listing, small and with stable field names (falls back to a trimmed copy for other scrapers).
-export function listing(it) {
-  if (it && (it.listingTitle || it.itemUrl)) {
-    return {
-      id: String(it.id ?? ''),
-      title: String(it.listingTitle ?? '').slice(0, 200),
-      price: it.listingPrice?.amount != null ? Number(it.listingPrice.amount) : null,
-      city: String(it.locationText ?? '').slice(0, 60),
-      url: String(it.itemUrl ?? ''),
-      description: String(it.description ?? '').slice(0, 700),
-      age: String(it.listingAgeText ?? ''),
-    };
+// Field names differ between scrapers and even between their own docs and real output
+// (measured on memo23: marketplace_listing_title, formattedPrice "₪1,000", listingUrl, timestamp).
+// So: try the known names, then search the object.
+function deepFind(obj, keyRe, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 4) return undefined;
+  for (const [k, v] of Object.entries(obj)) {
+    if (keyRe.test(k) && (typeof v === 'string' || typeof v === 'number') && String(v).trim()) return v;
   }
-  const s = JSON.stringify(it ?? {});
-  const id = s.match(/"id"\s*:\s*"?(\d{6,})/)?.[1] || '';
-  const url = s.match(/https:\/\/www\.facebook\.com\/marketplace\/item\/\d+\/?/)?.[0] || '';
-  return { id, title: '', price: null, city: '', url, description: s.slice(0, 900), age: '' };
+  for (const v of Object.values(obj)) {
+    const r = deepFind(v, keyRe, depth + 1);
+    if (r !== undefined) return r;
+  }
+  return undefined;
+}
+const toPrice = v => { if (v == null) return null; const n = parseFloat(String(v).replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : null; };
+
+export function listing(it = {}) {
+  const s = JSON.stringify(it);
+  const id = String(it.id ?? it.listingId ?? s.match(/marketplace\/item\/(\d+)/)?.[1] ?? '');
+  const url = String(it.listingUrl ?? it.itemUrl ?? s.match(/https:\/\/www\.facebook\.com\/marketplace\/item\/\d+\/?/)?.[0] ?? '');
+  const title = it.marketplace_listing_title ?? it.listingTitle ?? it.title ?? it.custom_title ?? deepFind(it, /title/i) ?? '';
+  const price = toPrice(it.listing_price?.amount ?? it.listingPrice?.amount ?? it.formattedPrice ?? it.price ?? deepFind(it, /price|amount/i));
+  const city = it.location?.reverse_geocode?.city ?? it.locationText ?? it.city ?? deepFind(it, /city|locationText/i) ?? '';
+  const description = it.description ?? it.redacted_description?.text ?? deepFind(it, /descr/i) ?? '';
+  return {
+    id, url,
+    title: String(title).slice(0, 200),
+    price,
+    city: String(city).slice(0, 60),
+    description: String(description).slice(0, 700),
+    age: String(it.listingAgeText ?? it.timestamp ?? ''),
+  };
 }
 
 // ---------- Apify ----------
