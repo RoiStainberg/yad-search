@@ -1,0 +1,25 @@
+# Checks the saved searches for new listings every 4 hours (times are UTC) and sends Telegram alerts.
+# Needs one secret: GitHub repo → Settings → Secrets and variables → Actions → New repository secret
+#   CRON_SECRET = the same value as CRON_SECRET in Vercel
+name: check-new-listings
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch: {}   # adds a "Run workflow" button for testing
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SITE: https://yad-search.vercel.app
+    steps:
+      - name: Start scans
+        run: curl -sS --fail-with-body -X POST -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" "$SITE/api/check?start=1"
+      - name: Wait for the scans
+        run: sleep 180
+      - name: Pick promising listings
+        run: curl -sS --fail-with-body -X POST -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" "$SITE/api/check"
+      - name: Wait for the listing pages
+        run: sleep 150
+      - name: Rank and send alerts
+        run: curl -sS --fail-with-body -X POST -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" "$SITE/api/check"
