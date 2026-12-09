@@ -127,8 +127,11 @@ export function listing(it = {}) {
   const url = String(it.listingUrl ?? it.itemUrl ?? s.match(/https:\/\/www\.facebook\.com\/marketplace\/item\/\d+\/?/)?.[0] ?? '');
   const title = it.marketplace_listing_title ?? it.listingTitle ?? it.title ?? it.custom_title ?? deepFind(it, /title/i) ?? '';
   const price = toPrice(it.listing_price?.amount ?? it.listingPrice?.amount ?? it.formattedPrice ?? it.price ?? deepFind(it, /price|amount/i));
-  const city = it.location?.reverse_geocode?.city ?? it.locationText ?? it.city ?? deepFind(it, /city|locationText/i) ?? '';
-  const description = it.description ?? it.redacted_description?.text ?? deepFind(it, /descr/i) ?? '';
+  // Full details (with includeSeller) arrive inside "moreDetails": redacted_description, location_text, ...
+  const md = it.moreDetails || {};
+  const text = v => (v && typeof v === 'object' ? v.text : v) || '';
+  const city = md.location_text ?? it.location?.reverse_geocode?.city ?? it.locationText ?? it.city ?? '';
+  const description = text(md.redacted_description) || text(it.redacted_description) || it.description || deepFind(it, /descr/i) || '';
   return {
     id, url,
     title: String(title).slice(0, 200),

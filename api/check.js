@@ -15,7 +15,7 @@ import { triage, rank } from './_rank.js';
 const SEEN_TTL = 60 * 24 * 3600;     // remember listings for 60 days
 const MAX_AGE = 45 * 60 * 1000;      // give up on a scan after 45 minutes
 
-const TIER = { exact: '✅ מתאים בדיוק', partial: '🟡 קרוב', unknown: '❔ בלי מידות – שווה לשאול' };
+const TIER = { exact: '✅ מתאים בדיוק', partial: '🟡 קרוב', unknown: '❔ חסר פרט חשוב – שווה לשאול' };
 
 function authorized(req) {
   const cron = process.env.CRON_SECRET;
