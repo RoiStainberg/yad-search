@@ -12,14 +12,18 @@ jobs:
     timeout-minutes: 20
     env:
       SITE: https://yad-search.vercel.app
+      SECRET: ${{ secrets.CRON_SECRET }}
     steps:
       - name: Start scans
-        run: curl -sS --fail-with-body -X POST -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" "$SITE/api/check?start=1"
+        run: |
+          curl -sS --fail-with-body -X POST -H "x-cron-secret: $SECRET" "$SITE/api/check?start=1"
       - name: Wait for the scans
         run: sleep 180
       - name: Pick promising listings
-        run: curl -sS --fail-with-body -X POST -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" "$SITE/api/check"
+        run: |
+          curl -sS --fail-with-body -X POST -H "x-cron-secret: $SECRET" "$SITE/api/check"
       - name: Wait for the listing pages
         run: sleep 150
       - name: Rank and send alerts
-        run: curl -sS --fail-with-body -X POST -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" "$SITE/api/check"
+        run: |
+          curl -sS --fail-with-body -X POST -H "x-cron-secret: $SECRET" "$SITE/api/check"
