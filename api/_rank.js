@@ -10,20 +10,21 @@ ${DIMS_RULES}
   "exact" – עומד בכל הדרישות הקשות (סוג, מידות לפי סוג המידות, מחיר).
   "partial" – קרוב: מידות חורגות עד ~15 ס"מ, או מעט מעל המחיר, או העדפה רכה לא מתקיימת. כתוב ב-note למה.
   "unknown" – רלוונטי אבל המידות לא כתובות. כתוב ב-note מה לשאול את המוכר.
-  "no" – לא רלוונטי.
+- מודעה לא רלוונטית: אל תכלול אותה בכלל בתשובה.
 - העדפות חופשיות של המשתמשת משפיעות על הסדר.
-החזר JSON בלבד, בעברית:
-{"summary":"משפט או שניים","results":[{"id":"","tier":"exact|partial|unknown|no","title":"","price":מספר או null,"city":"","dims":"תיאור קצר או ריק","url":"","note":"קצר"}]}
-העתק id ו-url בדיוק כמו בנתונים.`;
+- עד 12 מודעות בסך הכול, הטובות ראשונות. note: עד 12 מילים.
+החזר JSON בלבד, בעברית, בלי title/url/price (הם כבר אצלי):
+{"summary":"משפט אחד","results":[{"id":"","tier":"exact|partial|unknown","dims":"קצר או ריק","note":"קצר"}]}`;
 
 export async function rank(q, listings) {
   if (!listings.length) return { summary: '', results: [] };
   const text = listings.map(l => JSON.stringify(l)).join('\n');
-  const j = parseJson(await claude(RANK, `הבקשה:\n${describeRequest(q)}\n\nהמודעות (${listings.length}):\n${text}`, 6000));
+  const j = parseJson(await claude(RANK, `הבקשה:\n${describeRequest(q)}\n\nהמודעות (${listings.length}):\n${text}`, 8000));
   const byId = new Map(listings.map(l => [l.id, l]));
   const results = (Array.isArray(j.results) ? j.results : [])
     .filter(r => r && ['exact', 'partial', 'unknown'].includes(r.tier))
-    .map(r => { const src = byId.get(String(r.id)); return { ...r, url: src?.url || r.url }; })
+    .map(r => { const src = byId.get(String(r.id)); return src && { ...r, title: src.title || r.title || '', price: src.price ?? null, city: src.city || '', url: src.url }; })
+    .filter(Boolean)
     .filter(r => /^https:\/\/(www\.)?facebook\.com\//.test(r.url || ''));
   return { summary: String(j.summary || ''), results };
 }
