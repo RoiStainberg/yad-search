@@ -49,6 +49,12 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:30%;background:var(--oak);animation:slide 1.4s ease-in-out infinite}
 @keyframes slide{0%{transform:translateX(120%)}100%{transform:translateX(-340%)}}
 .empty{color:var(--mute)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.go.alt{background:var(--tape);color:#2b1d14}
+.tgbox{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.tgbox a{color:var(--ink);font-weight:700}
+.w-off{opacity:.55}
+@media(max-width:600px){.two{grid-template-columns:1fr}}
 #gate{display:none}
 @media(max-width:600px){.row2{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -96,10 +102,22 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
   </div>
   <div><label for="free">עוד משהו? <span class="hint">כתבי חופשי, כל מה שחשוב</span></label>
     <textarea id="free" placeholder="למשל: שייכנס לפינה ליד החלון, רגליים מעץ ולא ממתכת, בלי איקאה..."></textarea></div>
-  <button class="go" id="go" type="submit">חפשו לי</button>
+  <div class="two">
+    <button class="go" id="go" type="submit">חפשו לי עכשיו</button>
+    <button class="go alt" id="save" type="button">🔔 שמרי כהתראה</button>
+  </div>
+  <p class="hint">"חפשו לי עכשיו" מחפש פעם אחת ומציג תוצאות כאן. "שמרי כהתראה" בודק לבד כל 4 שעות ושולח הודעה בטלגרם כשעולה משהו חדש שמתאים.</p>
   <p class="msg" id="msg" role="status"></p>
 </form>
 </main>
+
+<section class="wrap list" aria-live="polite">
+  <h2>🔔 התראות</h2>
+  <div class="card req-card">
+    <div class="tgbox"><div id="tg">טוען...</div><button class="btn" id="tgc" type="button">חיבור לטלגרם</button></div>
+  </div>
+  <div id="watches"></div>
+</section>
 
 <section class="wrap list" aria-live="polite">
   <h2>החיפושים שלי</h2>
@@ -147,7 +165,7 @@ function render(){
       ${s.status==='running'?'<div class="bar"><i></i></div><p class="sum hint">סורק את מרקטפלייס וקורא את המודעות. אפשר לסגור את המסך ולחזור.</p>':''}
       ${s.status==='error'?`<p class="sum">${esc(s.error)}</p>`:''}
       ${s.summary?`<p class="sum">${esc(s.summary)}</p>`:''}${tiers}
-      <div class="acts">${s.status!=='running'?`<button class="btn" data-again="${i}">לחפש שוב</button>`:''}<button class="btn" data-del="${i}">מחיקה</button></div></article>`}).join('');
+      <div class="acts">${s.status==='error'&&s.runId?`<button class="btn" data-rerank="${i}">לנסות שוב בלי לסרוק מחדש</button>`:''}${s.status!=='running'?`<button class="btn" data-again="${i}">חיפוש חדש</button>`:''}<button class="btn" data-del="${i}">מחיקה</button></div></article>`}).join('');
 }
 
 async function poll(s){
@@ -183,12 +201,60 @@ $('f').addEventListener('submit',e=>{
 });
 
 $('list').addEventListener('click',e=>{
-  const a=e.target.closest('[data-again]'),d=e.target.closest('[data-del]');
+  const a=e.target.closest('[data-again]'),d=e.target.closest('[data-del]'),rr=e.target.closest('[data-rerank]');
+  if(rr){const s=searches[+rr.dataset.rerank];s.status='running';s.error='';save();render();poll(s)} // reuses the scan already paid for
   if(a)run({...searches[+a.dataset.again].request});
   if(d){searches.splice(+d.dataset.del,1);save();render()}
 });
 
+/* ---------- saved searches (alerts) ---------- */
+function readForm(){
+  const n=v=>{const x=parseInt(String(v).replace(/[^\d]/g,''),10);return Number.isFinite(x)?x:null};
+  return {type:$('type').value.trim(),w:n($('w').value),d:n($('d').value),h:n($('h').value),dm:document.querySelector('input[name=dm]:checked').value,
+    mat:$('mat').value.trim(),city:$('city').value,rad:n($('rad').value),price:n($('price').value),cond:$('cond').value,free:$('free').value.trim()};
+}
+function renderWatches(list){
+  const W=$('watches');
+  if(!list.length){W.innerHTML='<p class="empty">אין עדיין חיפושים שמורים. מלאי את הטופס ולחצי "שמרי כהתראה".</p>';return}
+  W.innerHTML=list.map(w=>{const r=w.request;
+    const bits=[dimsText(r),r.mat,`עד ${r.rad} ק״מ`,r.price&&`עד ${r.price} ₪`].filter(Boolean).map(esc).join(' · ');
+    const last=w.lastCheck?new Date(w.lastCheck).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'עוד לא נבדק';
+    return `<article class="card req-card ${w.active?'':'w-off'}"><div class="rq-top"><div><h3>${esc(r.type)}</h3><div class="meta">${bits}</div>${r.free?`<div class="meta">“${esc(r.free)}”</div>`:''}<div class="meta">בדיקה אחרונה: ${esc(last)} · התראות שנשלחו: ${esc(w.alerts||0)}</div></div><span class="st ${w.active?'done':'error'}">${w.active?'פעיל':'מושהה'}</span></div>
+      <div class="acts"><button class="btn" data-wt="${esc(w.id)}">${w.active?'השהיה':'הפעלה'}</button><button class="btn" data-wd="${esc(w.id)}">מחיקה</button></div></article>`}).join('');
+}
+async function watches(body){
+  try{const j=await api('/api/watches',body);renderWatches(j.watches)}
+  catch(e){$('watches').innerHTML=`<p class="msg err">${esc(e.message)}</p>`}
+}
+$('save').addEventListener('click',async()=>{
+  const msg=$('msg');msg.className='msg';
+  const r=readForm();
+  if(!r.type){msg.textContent='צריך לכתוב לפחות מה מחפשים.';msg.className='msg err';$('type').focus();return}
+  await watches({action:'add',request:r});
+  msg.textContent='נשמר! הבדיקה הבאה תהיה בתוך 4 שעות לכל היותר.';
+  $('watches').scrollIntoView({behavior:'smooth'});
+});
+$('watches').addEventListener('click',e=>{
+  const t=e.target.closest('[data-wt]'),d=e.target.closest('[data-wd]');
+  if(t)watches({action:'toggle',id:t.dataset.wt});
+  if(d){if(d.dataset.sure)watches({action:'delete',id:d.dataset.wd});else{d.dataset.sure='1';d.textContent='בטוחה? ללחוץ שוב'}}
+});
+async function telegram(action){
+  const T=$('tg');
+  try{
+    const j=await api('/api/telegram',{action});
+    const link=`https://t.me/${encodeURIComponent(j.bot)}`;
+    T.innerHTML=j.connected
+      ?`✅ מחובר לטלגרם (${esc(j.connected)} ${j.connected===1?'טלפון':'טלפונים'}). ההתראות יגיעו לבוט <a href="${esc(link)}" target="_blank" rel="noopener">@${esc(j.bot)}</a>.`
+      :`כדי לקבל התראות: 1. פתחי את <a href="${esc(link)}" target="_blank" rel="noopener">@${esc(j.bot)}</a> בטלגרם ולחצי Start. 2. חזרי לכאן ולחצי "חיבור לטלגרם".`;
+  }catch(e){T.textContent=e.message}
+}
+$('tgc').addEventListener('click',()=>telegram('connect'));
+
 render();
+if(!pw)showGate(); // ask for the password up front, not after filling the form
+else{watches({action:'list'});telegram('info')}
+$('gate').addEventListener('submit',()=>{watches({action:'list'});telegram('info')});
 for(const s of searches)if(s.status==='running'&&s.runId)poll(s);
 }
 </script>
