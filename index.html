@@ -64,7 +64,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 <div class="tape" aria-hidden="true"><svg id="tapeSvg"></svg></div>
 <header class="wrap head">
   <h1>מחפשים יד שנייה</h1>
-  <p>כותבים מה מחפשים, והאתר סורק את פייסבוק מרקטפלייס ומחזיר רשימה מדורגת: קודם מה שמתאים בדיוק, אחר כך מה שקרוב, ובסוף מודעות בלי מידות ששווה לשאול עליהן. חיפוש לוקח בערך דקה־שתיים.</p>
+  <p>כותבים מה מחפשים, והאתר סורק את פייסבוק מרקטפלייס ומחזיר רשימה מדורגת: קודם מה שמתאים בדיוק, אחר כך מה שקרוב, ובסוף מודעות שחסר בהן פרט חשוב, ששווה לשאול עליו. חיפוש לוקח בערך דקה־שתיים.</p>
 </header>
 
 <main class="wrap">
@@ -129,7 +129,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-const TIERS=[['exact','מתאים בדיוק','var(--ok)'],['partial','קרוב, שווה להציץ','var(--part)'],['unknown','בלי מידות, שווה לשאול','var(--unk)']];
+const TIERS=[['exact','מתאים בדיוק','var(--ok)'],['partial','קרוב, שווה להציץ','var(--part)'],['unknown','חסר פרט חשוב, שווה לשאול','var(--unk)']];
 let searches=store.get('searches',[]);
 let pw=store.get('pw','');
 
