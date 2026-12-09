@@ -132,13 +132,16 @@ const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{re
 const TIERS=[['exact','מתאים בדיוק','var(--ok)'],['partial','קרוב, שווה להציץ','var(--part)'],['unknown','חסר פרט חשוב, שווה לשאול','var(--unk)']];
 let searches=store.get('searches',[]);
 let pw=store.get('pw','');
+// personal id for this browser: keeps each person's saved searches and alerts separate
+let uid=store.get('uid','');
+if(!/^[a-z0-9]{12,32}$/.test(uid)){uid=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('');store.set('uid',uid)}
 
 const tape=$('tapeSvg');
 const drawTape=()=>{const W=tape.clientWidth||800;let s='';for(let x=0,i=0;x<W;x+=8,i++){const cm=i%10===0,half=i%5===0;s+=`<line x1="${W-x}" y1="0" x2="${W-x}" y2="${cm?30:half?20:11}" stroke="#2b1d14" stroke-width="${cm?2:1}"/>`;if(cm&&i)s+=`<text x="${W-x-3}" y="50" font-family="Rubik" font-size="15" font-weight="700" fill="#2b1d14" text-anchor="end">${i}</text>`}tape.innerHTML=s};
 const tapeRO=new ResizeObserver(drawTape);tapeRO.observe(tape);
 
 async function api(path,body){
-  const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-site-password':pw},body:JSON.stringify(body)});
+  const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-site-password':pw,'x-user-id':uid},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({error:'שגיאת שרת'}));
   if(r.status===401){showGate();throw new Error('צריך סיסמה')}
   if(!r.ok)throw new Error(j.error||'שגיאה');
@@ -243,10 +246,10 @@ async function telegram(action){
   const T=$('tg');
   try{
     const j=await api('/api/telegram',{action});
-    const link=`https://t.me/${encodeURIComponent(j.bot)}`;
+    const link=`https://t.me/${encodeURIComponent(j.bot)}?start=${uid}`;
     T.innerHTML=j.connected
-      ?`✅ מחובר לטלגרם (${esc(j.connected)} ${j.connected===1?'טלפון':'טלפונים'}). ההתראות יגיעו לבוט <a href="${esc(link)}" target="_blank" rel="noopener">@${esc(j.bot)}</a>.`
-      :`כדי לקבל התראות: 1. פתחי את <a href="${esc(link)}" target="_blank" rel="noopener">@${esc(j.bot)}</a> בטלגרם ולחצי Start. 2. חזרי לכאן ולחצי "חיבור לטלגרם".`;
+      ?`✅ מחובר לטלגרם (${esc(j.connected)} ${j.connected===1?'טלפון':'טלפונים'}). ההתראות על החיפושים שלך יגיעו לבוט <a href="${esc(link)}" target="_blank" rel="noopener">@${esc(j.bot)}</a>.`
+      :`כדי לקבל התראות: 1. פתחי את <a href="${esc(link)}" target="_blank" rel="noopener">הקישור האישי לבוט</a> ולחצי Start (גם אם כבר פתחת את הבוט פעם). 2. חזרי לכאן ולחצי "חיבור לטלגרם".`;
   }catch(e){T.textContent=e.message}
 }
 $('tgc').addEventListener('click',()=>telegram('connect'));
