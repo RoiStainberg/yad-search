@@ -16,10 +16,13 @@ export default async function handler(req, res) {
       // Read every "/start <id>" waiting for the bot, save each phone under its person, then mark them read.
       const updates = await tg('getUpdates', { limit: 100 });
       const admins = new Set(((await redis1(['SMEMBERS', 'tg:chats'])) || []).map(String));
-      let last = 0;
+      let last = 0; const other = [];
       for (const u of updates) {
         last = Math.max(last, u.update_id);
-        const m = u.message; const owner = (m?.text || '').match(/^\/start ([a-z0-9]{12,32})$/)?.[1];
+        const m = u.message; const text = (m?.text || '').trim();
+        // "/start <id>" from the personal link, or the code typed by hand (with or without /start)
+        const owner = text.match(/^(?:\/start(?:@\w+)?\s+)?([a-z0-9]{12,32})$/i)?.[1]?.toLowerCase();
+        if (m?.chat?.id && !owner) other.push(text.slice(0, 40) || '(בלי טקסט)');
         if (!m?.chat?.id || !owner) continue;
         const chat = String(m.chat.id);
         if ((await redis1(['SADD', 'tg:user:' + owner, chat])) === 1) {
@@ -32,7 +35,11 @@ export default async function handler(req, res) {
         }
       }
       if (last) await tg('getUpdates', { offset: last + 1, limit: 1 });
-      if (!((await redis1(['SCARD', 'tg:user:' + me])) || 0)) throw new Error('לא מצאתי את הטלפון שלך. פתחי את הבוט דרך הקישור כאן, לחצי Start, ונסי שוב.');
+      if (other.length) await redis([['LPUSH', 'tg:debug', ...other], ['LTRIM', 'tg:debug', 0, 9]]);
+      if (!((await redis1(['SCARD', 'tg:user:' + me])) || 0)) {
+        const seen = ((await redis1(['LRANGE', 'tg:debug', 0, 2])) || []).join(' | ');
+        throw new Error('לא מצאתי את הטלפון שלך. שלחי לבוט בטלגרם את הקוד שמופיע כאן ולחצי שוב "חיבור לטלגרם".' + (seen ? ` (הבוט קיבל לאחרונה: ${seen})` : ''));
+      }
     }
     const count = (await redis1(['SCARD', 'tg:user:' + me])) || 0;
     res.status(200).json({ bot: bot.username, connected: count });
